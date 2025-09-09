@@ -1,0 +1,23 @@
+{
+  "name": "Another Test JSON",
+  "version": "2.0.0",
+  "description": "Second sample JSON file for comparison testing",
+  "features": [
+    "syntax highlighting",
+    "file comparison",
+    "tabbed interface",
+    "responsive design"
+  ],
+  "metadata": {
+    "created": "2025-09-09",
+    "author": "JSON Browser",
+    "type": "comparison_test",
+    "priority": "high"
+  },
+  "numbers": [10, 20, 30],
+  "boolean": false,
+  "additional_data": {
+    "nested": true,
+    "level": 2
+  }
+}

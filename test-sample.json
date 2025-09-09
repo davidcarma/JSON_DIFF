@@ -1,0 +1,19 @@
+{
+  "name": "Test JSON File",
+  "version": "1.0.0",
+  "description": "A sample JSON file for testing the JSON Browser",
+  "features": [
+    "syntax highlighting",
+    "file comparison",
+    "drag and drop",
+    "offline support"
+  ],
+  "metadata": {
+    "created": "2025-09-09",
+    "author": "JSON Browser",
+    "type": "test"
+  },
+  "numbers": [1, 2, 3, 4, 5],
+  "boolean": true,
+  "null_value": null
+}

@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JSON Browser - Compare & View JSON Files</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="lib/highlight.min.js"></script>
+    <script src="lib/json.min.js"></script>
+    <script src="lib/diff.min.js"></script>
+    <link rel="stylesheet" href="lib/github.min.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Header -->
+        <header class="header">
+            <div class="header-content">
+                <h1>JSON Browser</h1>
+                <div class="header-actions">
+                    <button id="theme-toggle-btn" class="btn btn-secondary" title="Toggle Dark Mode">🌙</button>
+                    <button id="compare-btn" class="btn btn-primary" disabled>Compare Selected</button>
+                    <button id="clear-all-btn" class="btn btn-secondary">Clear All</button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Drop Zone -->
+        <div id="drop-zone" class="drop-zone">
+            <div class="drop-zone-content">
+                <div class="drop-icon">📁</div>
+                <h3>Drop JSON files here</h3>
+                <p>Or click to select files</p>
+                <input type="file" id="file-input" multiple accept=".json" style="display: none;">
+            </div>
+        </div>
+
+        <!-- Tabs Container -->
+        <div id="tabs-container" class="tabs-container" style="display: none;">
+            <div class="tabs-header">
+                <div class="tabs-wrapper">
+                    <button id="scroll-left" class="tab-scroll-btn" style="display: none;">‹</button>
+                    <div id="tabs-list" class="tabs-list"></div>
+                    <button id="scroll-right" class="tab-scroll-btn" style="display: none;">›</button>
+                </div>
+                <div class="tabs-actions">
+                    <span id="selection-count" class="selection-count">0 selected</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Content Area -->
+        <div id="content-area" class="content-area">
+            <!-- Single file view -->
+            <div id="single-view" class="single-view" style="display: none;">
+                <div class="json-viewer">
+                    <div class="json-header">
+                        <h3 id="single-file-name"></h3>
+                        <div class="json-stats">
+                            <span id="single-file-size"></span>
+                        </div>
+                    </div>
+                    <div id="single-json-content" class="json-tree-container"></div>
+                </div>
+            </div>
+
+            <!-- Comparison view -->
+            <div id="compare-view" class="compare-view" style="display: none;">
+                <div class="compare-header">
+                    <h3>File Comparison</h3>
+                    <div class="compare-controls">
+                        <label>
+                            <input type="checkbox" id="sort-arrays" checked> Sort Arrays
+                        </label>
+                        <label>
+                            <input type="checkbox" id="ignore-line-ends"> Ignore Line-Ends WS
+                        </label>
+                        <label>
+                            <input type="checkbox" id="ignore-whitespace"> Ignore Inner WS
+                        </label>
+                        <label>
+                            <input type="checkbox" id="ignore-punctuation"> Ignore Punctuation
+                        </label>
+                        <label>
+                            <input type="checkbox" id="sync-scroll" checked> Sync Scroll
+                        </label>
+                        <button id="close-compare-btn" class="btn btn-small">✕ Close</button>
+                    </div>
+                </div>
+                <div id="compare-content" class="compare-content"></div>
+            </div>
+        </div>
+
+        <!-- Status Bar -->
+        <div class="status-bar">
+            <span id="status-text">Ready to load JSON files</span>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
