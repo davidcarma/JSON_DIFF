@@ -18,10 +18,8 @@
                 <h1>JSON Browser</h1>
                 <div class="header-actions">
                     <button id="theme-toggle-btn" class="btn btn-secondary" title="Toggle Dark Mode">🌙</button>
-                    <button id="add-files-btn" class="btn btn-secondary" title="Add Files">Add Files</button>
                     <button id="compare-btn" class="btn btn-primary" disabled>Compare Selected</button>
                     <button id="clear-all-btn" class="btn btn-secondary">Clear All</button>
-                    <button id="debug-export-btn" class="btn btn-secondary" title="Export Debug">Debug Export</button>
                 </div>
             </div>
         </header>
@@ -60,17 +58,8 @@
                         <div class="json-stats">
                             <span id="single-file-size"></span>
                         </div>
-                        <div class="json-controls">
-                            <button id="edit-toggle-btn" class="btn btn-secondary">✏️ Edit</button>
-                            <button id="save-btn" class="btn btn-primary" style="display: none;">💾 Save</button>
-                            <button id="download-btn" class="btn btn-secondary">⬇️ Download</button>
-                        </div>
                     </div>
                     <div id="single-json-content" class="json-tree-container"></div>
-                    <div id="single-json-editor" class="json-editor-container" style="display: none;">
-                        <textarea id="json-editor" class="json-editor" spellcheck="false"></textarea>
-                        <div id="editor-status-text" class="editor-status">Empty</div>
-                    </div>
                 </div>
             </div>
 
@@ -95,7 +84,7 @@
                             <input type="checkbox" id="normalize-arabic"> Normalize Arabic
                         </label>
                         <label>
-                            <input type="checkbox" id="inline-substrings"> Highlight Substrings
+                            <input type="checkbox" id="inline-substrings" checked> Highlight Substrings
                         </label>
                         <label>
                             <input type="checkbox" id="ignore-punctuation"> Ignore Punctuation

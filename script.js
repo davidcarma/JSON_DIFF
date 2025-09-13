@@ -11,7 +11,7 @@ class JSONBrowser {
         this.ignorePunctuation = false; // Ignore punctuation differences in diff
         this.ignoreCase = false; // Ignore case differences in diff
         this.normalizeArabic = false; // Normalize Arabic text variants for better matching
-        this.inlineSubstrings = false; // Highlight substrings inside modified lines
+        this.inlineSubstrings = true; // Highlight substrings inside modified lines
         
         this.debugInfo = null; // Store debug information for export
         this.isEditing = false; // Track if currently in edit mode
@@ -777,8 +777,7 @@ class JSONBrowser {
         
         compareContent.innerHTML = '';
         
-        // Enforce primary reference as the first selected
-        const selectedFilesArray = Array.from(this.selectedFiles).slice(0, 6);
+        const selectedFilesArray = Array.from(this.selectedFiles);
         console.log('Files selected for comparison:', selectedFilesArray);
         
         if (selectedFilesArray.length === 2) {
@@ -807,6 +806,12 @@ class JSONBrowser {
 
     renderMultiFileDiff(fileNames, container) {
         console.log('Rendering multi-file diff for files:', fileNames);
+        
+        // Limit to 4 files maximum
+        if (fileNames.length > 4) {
+            console.warn('Too many files selected. Limiting to first 4 files.');
+            fileNames = fileNames.slice(0, 4);
+        }
         
         // The first selected file becomes the primary reference (leftmost panel)
         const primaryFileName = fileNames[0];
@@ -837,11 +842,9 @@ class JSONBrowser {
             }
         };
         
-    // Build character-level baseline once for hover pairing
-    const lineMap = primaryText.split('\n');
-
-    // Process each file
-    fileNames.forEach((fileName, index) => {
+        // Step 1: Collect all file data and preprocess
+        const fileData = [];
+        fileNames.forEach((fileName, index) => {
             const fileInfo = this.files.get(fileName);
             const currentData = this.sortArrays ? this.sortJsonArrays(fileInfo.data) : fileInfo.data;
             const currentText = JSON.stringify(currentData, null, 2);
@@ -851,50 +854,63 @@ class JSONBrowser {
             this.debugInfo.sorted_data[fileName] = currentData;
             this.debugInfo.formatted_text[fileName] = currentText;
             
-            let diff;
-            let panelType;
+            fileData.push({
+                fileName,
+                fileInfo,
+                text: currentText,
+                index
+            });
+        });
+        
+        // Step 2: Calculate line-level diffs between primary and each secondary (more efficient)
+        const diffResults = [];
+        for (let i = 1; i < fileData.length; i++) {
+            const secondary = fileData[i];
+            console.log(`Calculating diff: ${primaryFileName} vs ${secondary.fileName}`);
             
-            if (index === 0) {
-                // Primary reference file - show as reference (all lines are "reference" type)
-                const lines = currentText.split('\n');
-                diff = lines.map((line, lineIndex) => ({
-                    type: 'matches-primary',
-                    content: line,
-                    lineNumber: lineIndex + 1
-                }));
-                panelType = 'primary';
-                this.debugInfo.diff_parts[fileName] = 'primary_reference';
-                console.log(`Primary reference panel created for: ${fileName}`);
-            } else {
-                // Secondary files - compare against primary reference
-                console.log(`Comparing ${fileName} against primary reference ${primaryFileName}`);
-                
-                const preprocessed = this.preprocessForDiff(primaryText, currentText);
-                const processedPrimaryText = preprocessed.a;
-                const processedCurrentText = preprocessed.b;
-                
-                // Store preprocessed in debug info
-                this.debugInfo.preprocessed_text[fileName] = processedCurrentText;
-                if (index === 1) { // Store primary preprocessed text once
-                    this.debugInfo.preprocessed_text[primaryFileName] = processedPrimaryText;
-                }
-                
-                // Calculate diff against primary
-                const rawDiff = Diff.diffLines(processedPrimaryText, processedCurrentText);
-                diff = this.processMultiFileDiff(rawDiff, 'secondary');
-                panelType = 'secondary';
-                
-                this.debugInfo.diff_parts[fileName] = rawDiff;
-                console.log(`Secondary panel created for: ${fileName}, diff parts: ${rawDiff.length}`);
+            const preprocessed = this.preprocessForDiff(primaryText, secondary.text);
+            const processedPrimaryText = preprocessed.a;
+            const processedSecondaryText = preprocessed.b;
+            
+            // Store preprocessed text
+            this.debugInfo.preprocessed_text[secondary.fileName] = processedSecondaryText;
+            if (i === 1) {
+                this.debugInfo.preprocessed_text[primaryFileName] = processedPrimaryText;
             }
             
-            const panel = this.createMultiFilePanel(fileName, fileInfo, diff, panelType, index);
+            // Use line-level diff instead of character-level for performance
+            const diff = Diff.diffLines(processedPrimaryText, processedSecondaryText);
+            diffResults.push({
+                fileIndex: i,
+                fileName: secondary.fileName,
+                diff: diff
+            });
+            
+            this.debugInfo.diff_parts[secondary.fileName] = diff;
+        }
+        
+        // Step 3: Create simplified primary content (line-based instead of character-based)
+        const primaryContent = this.createSimplifiedMultiFileContent(primaryText, diffResults);
+        
+        // Step 4: Create panels
+        fileData.forEach((file, index) => {
+            let panel;
+            if (index === 0) {
+                // Primary panel with multi-file annotations
+                panel = this.createMultiFilePrimaryPanel(file, primaryContent);
+            } else {
+                // Secondary panel with simple diff highlighting
+                const diffResult = diffResults.find(d => d.fileIndex === index);
+                panel = this.createMultiFileSecondaryPanel(file, diffResult, index, primaryText);
+            }
+            
             container.appendChild(panel);
         });
         
-    // After all panels are created, link hover interactions across panels
-    this.setupEnhancedHoverInteractions();
-    console.log(`Multi-file comparison completed with ${fileNames.length} panels`);
+        // Step 5: Setup hover interactions
+        this.setupMultiFileHoverInteractions(container);
+        
+        console.log(`Multi-file comparison completed with ${fileNames.length} panels`);
     }
 
     renderTwoFileDiff(fileName1, fileName2, container) {
@@ -1408,9 +1424,6 @@ class JSONBrowser {
     createMultiFileLine(line, displayLineNumber, panelType) {
         const lineElement = document.createElement('div');
         lineElement.className = `diff-line multi-file-line ${line.type}`;
-        // Add data attributes to enable cross-panel hover linking
-        lineElement.dataset.type = line.type;
-        lineElement.dataset.lineNumber = line.lineNumber || '';
         
         const lineNumber = document.createElement('div');
         lineNumber.className = 'diff-line-number';
@@ -1431,83 +1444,578 @@ class JSONBrowser {
         return lineElement;
     }
 
-    setupEnhancedHoverInteractions() {
-        const lines = document.querySelectorAll('.multi-file-line');
-        if (!lines.length) return;
-        const add = (el) => el.classList.add('highlight-pair');
-        const remove = (el) => el.classList.remove('highlight-pair');
-        const byLine = (ln) => Array.from(document.querySelectorAll(`.multi-file-line[data-line-number="${ln}"]`));
-
-        lines.forEach((el) => {
-            el.addEventListener('mouseenter', () => {
-                const ln = el.dataset.lineNumber;
-                if (ln) byLine(ln).forEach(add);
-                else add(el);
+    createSimplifiedMultiFileContent(primaryText, diffResults) {
+        console.log('Creating simplified multi-file content');
+        
+        const primaryLines = primaryText.split('\n');
+        const annotatedLines = [];
+        
+        // Create a simplified line-based diff map
+        const lineDiffMaps = {};
+        diffResults.forEach(result => {
+            lineDiffMaps[result.fileName] = this.createLineDiffMap(result.diff, primaryLines);
+        });
+        
+        // Process each line and determine its status
+        primaryLines.forEach((line, lineIndex) => {
+            // Check which files differ at this line
+            const differingFiles = [];
+            Object.keys(lineDiffMaps).forEach(fileName => {
+                const diffMap = lineDiffMaps[fileName];
+                if (diffMap[lineIndex] && diffMap[lineIndex] !== 'equal') {
+                    differingFiles.push({
+                        fileName,
+                        fileIndex: diffResults.find(r => r.fileName === fileName).fileIndex,
+                        diffType: diffMap[lineIndex]
+                    });
+                }
             });
-            el.addEventListener('mouseleave', () => {
-                const ln = el.dataset.lineNumber;
-                if (ln) byLine(ln).forEach(remove);
-                else remove(el);
+            
+            // Determine the line type
+            let lineType;
+            if (differingFiles.length === 0) {
+                lineType = 'universal'; // Present in all files
+            } else if (differingFiles.length === 1) {
+                lineType = `file${differingFiles[0].fileIndex}-diff`;
+            } else {
+                // Multiple files differ - create combined type
+                const fileIndices = differingFiles.map(f => f.fileIndex).sort();
+                lineType = fileIndices.map(i => `file${i}`).join('-') + '-diff';
+            }
+            
+            const lineData = {
+                content: line,
+                type: lineType,
+                lineNumber: lineIndex + 1,
+                differingFiles: differingFiles
+            };
+            
+            // Add character-level diffing for lines with differences (for substring highlighting)
+            if (differingFiles.length > 0 && this.inlineSubstrings) {
+                // Find the first differing file to do character-level comparison
+                const firstDifferingFile = differingFiles[0];
+                const diffResult = diffResults.find(r => r.fileName === firstDifferingFile.fileName);
+                
+                if (diffResult && diffResult.originalText) {
+                    const secondaryLines = diffResult.originalText.split('\n');
+                    if (secondaryLines[lineIndex]) {
+                        // Do character-level diff for this specific line
+                        lineData.__inlineTokens = this.buildInlineTokens(line, secondaryLines[lineIndex], 'left');
+                    }
+                }
+            }
+            
+            annotatedLines.push(lineData);
+        });
+        
+        console.log(`Simplified content created with ${annotatedLines.length} lines`);
+        return annotatedLines;
+    }
+
+    createLineDiffMap(diff, primaryLines) {
+        const map = {};
+        let primaryLineIndex = 0;
+        
+        diff.forEach(part => {
+            const partLines = part.value.split('\n');
+            if (partLines[partLines.length - 1] === '') partLines.pop();
+            
+            if (part.removed) {
+                // Lines that exist in primary but not in secondary
+                partLines.forEach((line, index) => {
+                    map[primaryLineIndex + index] = 'removed';
+                });
+                primaryLineIndex += partLines.length;
+            } else if (part.added) {
+                // Lines that exist in secondary but not in primary - skip for primary mapping
+                // These don't affect the primary line indexing
+            } else {
+                // Equal lines
+                partLines.forEach((line, index) => {
+                    map[primaryLineIndex + index] = 'equal';
+                });
+                primaryLineIndex += partLines.length;
+            }
+        });
+        
+        return map;
+    }
+
+    createMultiFilePrimaryPanel(fileData, simplifiedContent) {
+        console.log(`Creating primary panel for: ${fileData.fileName}`);
+        
+        const panel = document.createElement('div');
+        panel.className = 'compare-panel multi-file-panel primary-panel';
+        
+        const header = document.createElement('div');
+        header.className = 'compare-panel-header';
+        header.innerHTML = `
+            <h4>${fileData.fileName}</h4>
+            <span class="panel-type-indicator primary">PRIMARY REFERENCE</span>
+            <div class="compare-panel-stats">${this.formatFileSize(fileData.fileInfo.size)}</div>
+        `;
+        panel.appendChild(header);
+        
+        const diffContainer = document.createElement('div');
+        diffContainer.className = 'diff-container multi-file-diff-container primary-container';
+        
+        // Create lines directly from simplified content
+        simplifiedContent.forEach((lineData, index) => {
+            const lineElement = this.createSimplifiedPrimaryLine(lineData, index + 1);
+            diffContainer.appendChild(lineElement);
+        });
+        
+        panel.appendChild(diffContainer);
+        
+        setTimeout(() => {
+            const containerHeight = panel.clientHeight - header.clientHeight;
+            diffContainer.style.maxHeight = `${containerHeight}px`;
+        }, 100);
+        
+        return panel;
+    }
+
+    createSimplifiedPrimaryLine(lineData, displayLineNumber) {
+        const lineElement = document.createElement('div');
+        lineElement.className = `diff-line multi-file-line ${lineData.type}`;
+        lineElement.dataset.lineNumber = displayLineNumber;
+        
+        const lineNumber = document.createElement('div');
+        lineNumber.className = 'diff-line-number';
+        lineNumber.textContent = lineData.lineNumber;
+        
+        const content = document.createElement('div');
+        content.className = 'diff-line-content';
+        content.dataset.differingFiles = JSON.stringify(lineData.differingFiles);
+        
+        // Use inline tokens for substring highlighting if available
+        if (lineData.__inlineTokens && this.inlineSubstrings) {
+            content.innerHTML = '';
+            lineData.__inlineTokens.forEach(tok => {
+                const span = document.createElement('span');
+                span.textContent = tok.value;
+                if (tok.added) span.className = 'tok-added';
+                else if (tok.removed) span.className = 'tok-removed';
+                else span.className = 'tok-eq';
+                content.appendChild(span);
+            });
+        } else {
+            content.textContent = lineData.content || '';
+        }
+        
+        if (!lineData.content || !lineData.content.trim()) {
+            content.innerHTML = '&nbsp;';
+        }
+        
+        lineElement.appendChild(lineNumber);
+        lineElement.appendChild(content);
+        
+        return lineElement;
+    }
+
+    convertDiffToSimpleLines(diff, fileIndex, primaryText) {
+        const lines = [];
+        let lineNumber = 1;
+        
+        const primaryLines = primaryText ? primaryText.split('\n') : [];
+        
+        diff.forEach(part => {
+            const content = part.value || '';
+            const contentLines = content.split('\n');
+            
+            // Process each line from the diff part
+            for (let i = 0; i < contentLines.length; i++) {
+                const line = contentLines[i];
+                
+                // Skip empty lines at the end (except the last one if it's the final part)
+                if (i === contentLines.length - 1 && line === '' && contentLines.length > 1) {
+                    continue;
+                }
+                
+                const lineData = {
+                    content: line,
+                    type: part.added ? 'addition' : (part.removed ? 'removal' : 'equal'),
+                    lineNumber: lineNumber++,
+                    fileIndex: fileIndex
+                };
+                
+                // Add character-level diffing for non-equal lines (for substring highlighting)
+                if (lineData.type !== 'equal' && this.inlineSubstrings && primaryLines.length > 0) {
+                    const correspondingPrimaryLine = primaryLines[lineNumber - 2]; // -2 because lineNumber is already incremented
+                    if (correspondingPrimaryLine) {
+                        lineData.__inlineTokens = this.buildInlineTokens(correspondingPrimaryLine, line, 'right');
+                    }
+                }
+                
+                lines.push(lineData);
+            }
+        });
+        
+        return lines;
+    }
+
+    createSimpleSecondaryLine(lineData, displayLineNumber, fileIndex) {
+        const lineElement = document.createElement('div');
+        lineElement.className = `diff-line multi-file-line ${lineData.type}`;
+        lineElement.dataset.lineNumber = displayLineNumber;
+        lineElement.dataset.fileIndex = fileIndex;
+        
+        const lineNumber = document.createElement('div');
+        lineNumber.className = 'diff-line-number';
+        lineNumber.textContent = lineData.lineNumber;
+        
+        const content = document.createElement('div');
+        content.className = 'diff-line-content';
+        
+        // Use inline tokens for substring highlighting if available
+        if (lineData.__inlineTokens && this.inlineSubstrings) {
+            content.innerHTML = '';
+            lineData.__inlineTokens.forEach(tok => {
+                const span = document.createElement('span');
+                span.textContent = tok.value;
+                if (tok.added) span.className = 'tok-added';
+                else if (tok.removed) span.className = 'tok-removed';
+                else span.className = 'tok-eq';
+                content.appendChild(span);
+            });
+        } else {
+            content.textContent = lineData.content || '';
+        }
+        
+        if (!lineData.content || !lineData.content.trim()) {
+            content.innerHTML = '&nbsp;';
+        }
+        
+        lineElement.appendChild(lineNumber);
+        lineElement.appendChild(content);
+        
+        return lineElement;
+    }
+
+    createMultiFileSecondaryPanel(fileData, diffResult, fileIndex, primaryText) {
+        console.log(`Creating secondary panel for: ${fileData.fileName}, index: ${fileIndex}`);
+        
+        const panel = document.createElement('div');
+        panel.className = `compare-panel multi-file-panel secondary-panel file${fileIndex}-panel`;
+        
+        const header = document.createElement('div');
+        header.className = 'compare-panel-header';
+        header.innerHTML = `
+            <h4>${fileData.fileName}</h4>
+            <span class="panel-type-indicator secondary">COMPARED TO PRIMARY</span>
+            <div class="compare-panel-stats">${this.formatFileSize(fileData.fileInfo.size)}</div>
+        `;
+        panel.appendChild(header);
+        
+        const diffContainer = document.createElement('div');
+        diffContainer.className = `diff-container multi-file-diff-container secondary-container file${fileIndex}-container`;
+        
+        // Use simplified line-based processing for secondary panels
+        const lines = this.convertDiffToSimpleLines(diffResult.diff, fileIndex, primaryText);
+        lines.forEach((line, index) => {
+            const lineElement = this.createSimpleSecondaryLine(line, index + 1, fileIndex);
+            diffContainer.appendChild(lineElement);
+        });
+        
+        panel.appendChild(diffContainer);
+        
+        setTimeout(() => {
+            const containerHeight = panel.clientHeight - header.clientHeight;
+            diffContainer.style.maxHeight = `${containerHeight}px`;
+        }, 100);
+        
+        return panel;
+    }
+
+    convertAnnotatedContentToLines(annotatedContent) {
+        const lines = [];
+        let currentLine = [];
+        let lineNumber = 1;
+        
+        annotatedContent.forEach(item => {
+            if (item.char === '\n') {
+                lines.push({
+                    content: currentLine,
+                    lineNumber: lineNumber++
+                });
+                currentLine = [];
+            } else {
+                currentLine.push(item);
+            }
+        });
+        
+        // Add final line if it doesn't end with newline
+        if (currentLine.length > 0) {
+            lines.push({
+                content: currentLine,
+                lineNumber: lineNumber
+            });
+        }
+        
+        return lines;
+    }
+
+    convertSecondaryDiffToLines(diff, fileIndex) {
+        const lines = [];
+        let currentLine = [];
+        let lineNumber = 1;
+        
+        diff.forEach(part => {
+            if (!part.removed) { // Skip content that doesn't exist in this file
+                const chars = part.value.split('');
+                chars.forEach(char => {
+                    if (char === '\n') {
+                        lines.push({
+                            content: currentLine,
+                            lineNumber: lineNumber++,
+                            type: part.added ? 'added' : 'equal'
+                        });
+                        currentLine = [];
+                    } else {
+                        currentLine.push({
+                            char,
+                            type: part.added ? 'added' : 'equal'
+                        });
+                    }
+                });
+            }
+        });
+        
+        // Add final line
+        if (currentLine.length > 0) {
+            lines.push({
+                content: currentLine,
+                lineNumber: lineNumber,
+                type: 'equal'
+            });
+        }
+        
+        return lines;
+    }
+
+    createMultiFilePrimaryLine(line, displayLineNumber) {
+        const lineElement = document.createElement('div');
+        lineElement.className = 'diff-line multi-file-line primary-line';
+        lineElement.dataset.lineNumber = displayLineNumber;
+        
+        const lineNumber = document.createElement('div');
+        lineNumber.className = 'diff-line-number';
+        lineNumber.textContent = line.lineNumber;
+        
+        const content = document.createElement('div');
+        content.className = 'diff-line-content';
+        
+        // Create tokens for each character/group
+        line.content.forEach((item, index) => {
+            const token = document.createElement('span');
+            token.className = `multi-token ${item.type}`;
+            token.textContent = item.char;
+            token.dataset.position = item.position;
+            token.dataset.differingFiles = JSON.stringify(item.differingFiles);
+            
+            content.appendChild(token);
+        });
+        
+        if (line.content.length === 0) {
+            content.innerHTML = '&nbsp;';
+        }
+        
+        lineElement.appendChild(lineNumber);
+        lineElement.appendChild(content);
+        
+        return lineElement;
+    }
+
+    createMultiFileSecondaryLine(line, displayLineNumber, fileIndex) {
+        const lineElement = document.createElement('div');
+        lineElement.className = `diff-line multi-file-line secondary-line file${fileIndex}-line`;
+        lineElement.dataset.lineNumber = displayLineNumber;
+        lineElement.dataset.fileIndex = fileIndex;
+        
+        const lineNumber = document.createElement('div');
+        lineNumber.className = 'diff-line-number';
+        lineNumber.textContent = line.lineNumber;
+        
+        const content = document.createElement('div');
+        content.className = 'diff-line-content';
+        
+        // Create tokens for each character
+        line.content.forEach(item => {
+            const token = document.createElement('span');
+            token.className = `multi-token ${item.type === 'equal' ? 'universal' : `file${fileIndex}-diff`}`;
+            token.textContent = item.char;
+            
+            content.appendChild(token);
+        });
+        
+        if (line.content.length === 0) {
+            content.innerHTML = '&nbsp;';
+        }
+        
+        lineElement.appendChild(lineNumber);
+        lineElement.appendChild(content);
+        
+        return lineElement;
+    }
+
+    setupMultiFileHoverInteractions(container) {
+        console.log('Setting up simplified multi-file hover interactions');
+        
+        const primaryLines = container.querySelectorAll('.primary-panel .diff-line');
+        
+        primaryLines.forEach(line => {
+            const content = line.querySelector('.diff-line-content');
+            
+            content.addEventListener('mouseenter', (e) => {
+                const differingFiles = JSON.parse(e.target.dataset.differingFiles || '[]');
+                
+                if (differingFiles.length > 0) {
+                    // Add hover highlight to this line
+                    line.classList.add('hover-highlight');
+                    
+                    // Highlight corresponding lines in secondary panels (simplified)
+                    const lineNumber = line.dataset.lineNumber;
+                    differingFiles.forEach(fileInfo => {
+                        const filePanel = container.querySelector(`.file${fileInfo.fileIndex}-panel`);
+                        if (filePanel) {
+                            const correspondingLine = filePanel.querySelector(`[data-line-number="${lineNumber}"]`);
+                            if (correspondingLine) {
+                                correspondingLine.classList.add('hover-highlight');
+                            }
+                        }
+                    });
+                }
+            });
+            
+            content.addEventListener('mouseleave', (e) => {
+                // Remove all hover highlights
+                container.querySelectorAll('.hover-highlight').forEach(el => {
+                    el.classList.remove('hover-highlight');
+                });
             });
         });
+        
+        console.log(`Simplified hover interactions setup for ${primaryLines.length} primary lines`);
     }
 
     buildInlineTokens(leftText, rightText, side) {
-        // Enhanced detection for Arabic and mixed scripts
-        const hasArabic = (s) => /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/u.test(s);
-        const hasCJK = (s) => /[\u4E00-\u9FFF\u3400-\u4DBF\uAC00-\uD7AF\u3040-\u309F\u30A0-\u30FF]/u.test(s);
-        const isSimpleEnglish = (s) => /^[a-zA-Z0-9\s\p{P}]*$/u.test(s) && /\s/.test(s);
+        // For Arabic text and complex scripts, use more granular character-level diffing
+        const hasArabic = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/u.test(leftText + rightText);
         
-        // Use character-level diffing for:
-        // - Arabic text (including mixed Arabic/English)
-        // - CJK text  
-        // - Mixed scripts
-        // - Text without clear word boundaries
-        // - Short text segments
-        const containsArabic = hasArabic(leftText) || hasArabic(rightText);
-        const containsCJK = hasCJK(leftText) || hasCJK(rightText);
-        const isShortText = leftText.length < 50 || rightText.length < 50;
-        const useWords = !containsArabic && !containsCJK && !isShortText && 
-                        isSimpleEnglish(leftText) && isSimpleEnglish(rightText);
-        
-        // Apply preprocessing if Arabic normalization is enabled
+        // Apply minimal preprocessing to improve matching
         let processedLeft = leftText;
         let processedRight = rightText;
         
-        if (containsArabic && this.normalizeArabic) {
-            const preprocessed = this.preprocessForDiff(leftText, rightText);
-            processedLeft = preprocessed.a;
-            processedRight = preprocessed.b;
+        if (this.ignoreCase) {
+            processedLeft = processedLeft.toLowerCase();
+            processedRight = processedRight.toLowerCase();
         }
         
-        const tokens = useWords ? 
-            Diff.diffWords(processedLeft, processedRight) : 
-            Diff.diffChars(processedLeft, processedRight);
+        // For Arabic text with normalization enabled, apply basic normalization
+        if (hasArabic && this.normalizeArabic) {
+            const normalizeArabic = (text) => {
+                return text
+                    .normalize('NFKC')
+                    .replace(/[\u064B-\u0652]/g, '') // Remove common diacritics
+                    .replace(/\u0622/g, '\u0627') // Alif with madda to alif
+                    .replace(/\u0623/g, '\u0627') // Alif with hamza above to alif
+                    .replace(/\u0625/g, '\u0627') // Alif with hamza below to alif
+                    .replace(/\u0629/g, '\u0647') // Taa marbouta to haa
+                    .replace(/\u0649/g, '\u064A'); // Alif maksura to yaa
+            };
+            processedLeft = normalizeArabic(processedLeft);
+            processedRight = normalizeArabic(processedRight);
+        }
         
+        // Always use character-level diffing for inline tokens to get precise highlighting
+        const tokens = Diff.diffChars(processedLeft, processedRight);
+        
+        // For simpler mapping back to original text, track positions in both processed and original
         const out = [];
+        let originalLeftPos = 0;
+        let originalRightPos = 0;
         
-        for (const t of tokens) {
+        for (const token of tokens) {
+            const tokenValue = token.value;
+            
             if (side === 'left') {
-                if (t.added) {
-                    // text exists only in right; no representation on left
+                if (token.added) {
+                    // Text exists only in right; advance right position but don't add to left output
+                    originalRightPos += this.findOriginalLength(rightText, originalRightPos, tokenValue);
                     continue;
-                } else if (t.removed) {
-                    out.push({ value: t.value, removed: true });
+                } else if (token.removed) {
+                    // Extract corresponding original text from left
+                    const originalLength = this.findOriginalLength(leftText, originalLeftPos, tokenValue);
+                    const originalValue = leftText.substr(originalLeftPos, originalLength);
+                    out.push({ value: originalValue, removed: true });
+                    originalLeftPos += originalLength;
                 } else {
-                    out.push({ value: t.value });
+                    // Equal text - extract from left
+                    const originalLength = this.findOriginalLength(leftText, originalLeftPos, tokenValue);
+                    const originalValue = leftText.substr(originalLeftPos, originalLength);
+                    out.push({ value: originalValue });
+                    originalLeftPos += originalLength;
+                    originalRightPos += this.findOriginalLength(rightText, originalRightPos, tokenValue);
                 }
-            } else { // right
-                if (t.removed) {
-                    // text exists only in left; no representation on right
+            } else { // right side
+                if (token.removed) {
+                    // Text exists only in left; advance left position but don't add to right output
+                    originalLeftPos += this.findOriginalLength(leftText, originalLeftPos, tokenValue);
                     continue;
-                } else if (t.added) {
-                    out.push({ value: t.value, added: true });
+                } else if (token.added) {
+                    // Extract corresponding original text from right
+                    const originalLength = this.findOriginalLength(rightText, originalRightPos, tokenValue);
+                    const originalValue = rightText.substr(originalRightPos, originalLength);
+                    out.push({ value: originalValue, added: true });
+                    originalRightPos += originalLength;
                 } else {
-                    out.push({ value: t.value });
+                    // Equal text - extract from right
+                    const originalLength = this.findOriginalLength(rightText, originalRightPos, tokenValue);
+                    const originalValue = rightText.substr(originalRightPos, originalLength);
+                    out.push({ value: originalValue });
+                    originalLeftPos += this.findOriginalLength(leftText, originalLeftPos, tokenValue);
+                    originalRightPos += originalLength;
                 }
             }
         }
+        
         return out;
+    }
+
+    // Helper function to find the original text length that corresponds to processed text
+    findOriginalLength(originalText, startPos, processedValue) {
+        if (!this.ignoreCase && (!this.normalizeArabic || !/[\u0600-\u06FF]/.test(originalText))) {
+            // No processing applied, length should match
+            return processedValue.length;
+        }
+        
+        let processedSoFar = '';
+        let originalLength = 0;
+        
+        while (processedSoFar.length < processedValue.length && startPos + originalLength < originalText.length) {
+            const char = originalText[startPos + originalLength];
+            let processedChar = char;
+            
+            if (this.ignoreCase) {
+                processedChar = processedChar.toLowerCase();
+            }
+            
+            if (this.normalizeArabic && /[\u0600-\u06FF]/.test(char)) {
+                processedChar = processedChar
+                    .normalize('NFKC')
+                    .replace(/[\u064B-\u0652]/g, '')
+                    .replace(/\u0622/g, '\u0627')
+                    .replace(/\u0623/g, '\u0627')
+                    .replace(/\u0625/g, '\u0627')
+                    .replace(/\u0629/g, '\u0647')
+                    .replace(/\u0649/g, '\u064A');
+            }
+            
+            processedSoFar += processedChar;
+            originalLength++;
+        }
+        
+        return originalLength;
     }
 
     createDiffLine(line, displayLineNumber) {

@@ -31,6 +31,21 @@
     --json-number-color: #005cc5;
     --json-boolean-color: #e36209;
     --json-null-color: #6f42c1;
+    
+    /* Multi-file comparison colors */
+    --multi-universal-bg: #e8f5e8; /* Light green for content in ALL files */
+    --multi-file2-bg: #ffe8e8; /* Light red for file 2 differences */
+    --multi-file3-bg: #e8f0ff; /* Light blue for file 3 differences */
+    --multi-file4-bg: #fff8e8; /* Light yellow for file 4 differences */
+    --multi-hover-bg: #ff9500; /* Orange for hover highlights */
+    --multi-missing-indicator: #ddd; /* Small block for missing content */
+    
+    /* Multi-file text colors */
+    --multi-universal-text: #1a5a1a;
+    --multi-file2-text: #8b0000;
+    --multi-file3-text: #0000cd;
+    --multi-file4-text: #b8860b;
+    --multi-hover-text: #ffffff;
 }
 
 /* Dark mode variables */
@@ -47,6 +62,21 @@
     --border-color: #30363d;
     --box-shadow: 0 2px 4px rgba(0,0,0,0.6);
     --box-shadow-lg: 0 4px 12px rgba(0,0,0,0.8);
+    
+    /* Multi-file comparison colors - dark mode */
+    --multi-universal-bg: #1a3d1a; /* Dark green for content in ALL files */
+    --multi-file2-bg: #3d1a1a; /* Dark red for file 2 differences */
+    --multi-file3-bg: #1a1a3d; /* Dark blue for file 3 differences */
+    --multi-file4-bg: #3d3d1a; /* Dark yellow for file 4 differences */
+    --multi-hover-bg: #cc7a00; /* Darker orange for hover highlights */
+    --multi-missing-indicator: #333; /* Small block for missing content */
+    
+    /* Multi-file text colors - dark mode */
+    --multi-universal-text: #90ee90;
+    --multi-file2-text: #ff6b6b;
+    --multi-file3-text: #6bb6ff;
+    --multi-file4-text: #ffd93d;
+    --multi-hover-text: #ffffff;
     
     /* JSON syntax colors - high contrast dark mode */
     --json-key-color: #79c0ff;
@@ -789,6 +819,128 @@ body {
 [data-theme="dark"] .diff-line.modified { background-color: rgba(255, 193, 7, 0.22); }
 [data-theme="dark"] .diff-line.empty { background-color: rgba(108, 117, 125, 0.16); }
 
+/* Multi-file comparison styles */
+.multi-file-panel {
+    position: relative;
+}
+
+.multi-file-panel .panel-type-indicator {
+    font-size: 0.75rem;
+    padding: 2px 6px;
+    border-radius: 3px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.multi-file-panel .panel-type-indicator.primary {
+    background-color: var(--success-color);
+    color: white;
+}
+
+.multi-file-panel .panel-type-indicator.secondary {
+    background-color: var(--info-color);
+    color: white;
+}
+
+/* Multi-file diff line types */
+.multi-file-line.universal {
+    background-color: var(--multi-universal-bg);
+    color: var(--multi-universal-text);
+    border-left: 3px solid var(--success-color);
+}
+
+.multi-file-line.file2-diff {
+    background-color: var(--multi-file2-bg);
+    color: var(--multi-file2-text);
+    border-left: 3px solid #dc3545;
+}
+
+.multi-file-line.file3-diff {
+    background-color: var(--multi-file3-bg);
+    color: var(--multi-file3-text);
+    border-left: 3px solid #007bff;
+}
+
+.multi-file-line.file4-diff {
+    background-color: var(--multi-file4-bg);
+    color: var(--multi-file4-text);
+    border-left: 3px solid #ffc107;
+}
+
+/* Combined differences (when multiple files differ at same location) */
+.multi-file-line.file2-file3-diff {
+    background: linear-gradient(90deg, var(--multi-file2-bg) 50%, var(--multi-file3-bg) 50%);
+    border-left: 3px solid #663399;
+}
+
+.multi-file-line.file2-file4-diff {
+    background: linear-gradient(90deg, var(--multi-file2-bg) 50%, var(--multi-file4-bg) 50%);
+    border-left: 3px solid #ff6b35;
+}
+
+.multi-file-line.file3-file4-diff {
+    background: linear-gradient(90deg, var(--multi-file3-bg) 50%, var(--multi-file4-bg) 50%);
+    border-left: 3px solid #32cd32;
+}
+
+.multi-file-line.file2-file3-file4-diff {
+    background: linear-gradient(90deg, var(--multi-file2-bg) 33%, var(--multi-file3-bg) 33%, var(--multi-file3-bg) 66%, var(--multi-file4-bg) 66%);
+    border-left: 3px solid #8b4513;
+}
+
+/* Hover highlights */
+.multi-file-line.hover-highlight {
+    background-color: var(--multi-hover-bg) !important;
+    color: var(--multi-hover-text) !important;
+    transition: all 0.2s ease;
+}
+
+/* Missing content indicators */
+.missing-content-indicator {
+    display: inline-block;
+    width: 20px;
+    height: 1em;
+    background-color: var(--multi-missing-indicator);
+    border: 1px solid #999;
+    border-radius: 2px;
+    margin: 0 2px;
+    vertical-align: middle;
+    opacity: 0.7;
+}
+
+/* Character-level diff tokens for multi-file */
+.multi-token {
+    padding: 1px 2px;
+    border-radius: 2px;
+    transition: all 0.2s ease;
+}
+
+.multi-token.universal {
+    background-color: var(--multi-universal-bg);
+    color: var(--multi-universal-text);
+}
+
+.multi-token.file2-diff {
+    background-color: var(--multi-file2-bg);
+    color: var(--multi-file2-text);
+}
+
+.multi-token.file3-diff {
+    background-color: var(--multi-file3-bg);
+    color: var(--multi-file3-text);
+}
+
+.multi-token.file4-diff {
+    background-color: var(--multi-file4-bg);
+    color: var(--multi-file4-text);
+}
+
+.multi-token.hover-highlight {
+    background-color: var(--multi-hover-bg) !important;
+    color: var(--multi-hover-text) !important;
+}
+
 /* Synchronized scrolling */
 .compare-panel.synced {
     overflow: hidden;
@@ -1164,42 +1316,4 @@ body {
     font-size: 0.75rem;
     color: var(--text-muted);
     margin-left: 0.5rem;
-}
-
-/* --- Enhanced Multi-file diff styles and helpers --- */
-.panel-type-indicator {
-    display: inline-block;
-    margin-left: 0.5rem;
-    padding: 2px 6px;
-    border-radius: 4px;
-    font-size: 0.7rem;
-    font-weight: 700;
-    letter-spacing: 0.3px;
-}
-.panel-type-indicator.primary {
-    background: rgba(40, 167, 69, 0.15);
-    color: #1e7e34;
-    border: 1px solid rgba(40, 167, 69, 0.35);
-}
-.panel-type-indicator.secondary {
-    background: rgba(0, 123, 204, 0.12);
-    color: #005a9a;
-    border: 1px solid rgba(0, 123, 204, 0.3);
-}
-
-.multi-file-panel .multi-file-diff-container {
-    background: var(--bg-primary);
-}
-.multi-file-line.matches-primary { background: rgba(40, 167, 69, 0.18); border-left-color: #28a745; }
-.multi-file-line.primary-only { background: rgba(220, 53, 69, 0.16); border-left-color: #dc3545; }
-.multi-file-line.secondary-only { background: rgba(0, 123, 204, 0.14); border-left-color: #007acc; }
-
-[data-theme="dark"] .multi-file-line.matches-primary { background: rgba(40, 167, 69, 0.25); }
-[data-theme="dark"] .multi-file-line.primary-only { background: rgba(220, 53, 69, 0.22); }
-[data-theme="dark"] .multi-file-line.secondary-only { background: rgba(0, 123, 204, 0.22); }
-
-/* Orange hover highlight across panels */
-.highlight-pair {
-    outline: 2px solid orange;
-    background-image: linear-gradient(0deg, rgba(255,165,0,0.14), rgba(255,165,0,0.14));
 }
