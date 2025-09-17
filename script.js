@@ -242,7 +242,7 @@ class JSONBrowser {
                 size: file.size,
                 content: text,
                 data: jsonData,
-                formattedContent: JSON.stringify(jsonData, null, 2)
+                formattedContent: this.formatJsonForComparison(jsonData)
             };
             
             this.files.set(file.name, fileInfo);
@@ -469,7 +469,7 @@ class JSONBrowser {
         document.getElementById('single-file-size').textContent = this.formatFileSize(fileInfo.size);
         
         // Store original JSON text for editing
-        this.originalJsonText = JSON.stringify(fileInfo.data, null, 2);
+        this.originalJsonText = this.formatJsonForComparison(fileInfo.data);
         
         const container = document.getElementById('single-json-content');
         container.innerHTML = '';
@@ -557,7 +557,7 @@ class JSONBrowser {
                 fileInfo.size = new Blob([jsonText]).size;
                 
                 // Update the original text
-                this.originalJsonText = JSON.stringify(parsedData, null, 2);
+                this.originalJsonText = this.formatJsonForComparison(parsedData);
                 
                 // Update the display
                 document.getElementById('single-file-size').textContent = this.formatFileSize(fileInfo.size);
@@ -812,20 +812,27 @@ class JSONBrowser {
             console.warn('Too many files selected. Limiting to first 4 files.');
             fileNames = fileNames.slice(0, 4);
         }
+
+        // Get file objects and align their data
+        const selectedFiles = fileNames.map(fileName => ({
+            fileName,
+            ...this.files.get(fileName)
+        }));
         
-        // The first selected file becomes the primary reference (leftmost panel)
-        const primaryFileName = fileNames[0];
-        const primaryFile = this.files.get(primaryFileName);
-        const primaryData = this.sortArrays ? this.sortJsonArrays(primaryFile.data) : primaryFile.data;
-        const primaryText = JSON.stringify(primaryData, null, 2);
+        const alignedFiles = this.alignMultiFileData(selectedFiles);
         
-        console.log('Primary reference file:', primaryFileName);
+        // The first aligned file becomes the primary reference
+        const primaryFile = alignedFiles[0];
+        const primaryText = this.formatJsonForComparison(primaryFile.data);
+        
+        console.log('Primary reference file:', primaryFile.fileName);
+        console.log('Aligned data structure created');
         
         // Store debug info for multi-file comparison
         this.debugInfo = {
             comparison_type: 'multi_file',
             files: fileNames,
-            primary_reference: primaryFileName,
+            primary_reference: primaryFile.fileName,
             original_data: {},
             sorted_data: {},
             formatted_text: {},
@@ -842,75 +849,14 @@ class JSONBrowser {
             }
         };
         
-        // Step 1: Collect all file data and preprocess
-        const fileData = [];
-        fileNames.forEach((fileName, index) => {
-            const fileInfo = this.files.get(fileName);
-            const currentData = this.sortArrays ? this.sortJsonArrays(fileInfo.data) : fileInfo.data;
-            const currentText = JSON.stringify(currentData, null, 2);
-            
-            // Store in debug info
-            this.debugInfo.original_data[fileName] = fileInfo.data;
-            this.debugInfo.sorted_data[fileName] = currentData;
-            this.debugInfo.formatted_text[fileName] = currentText;
-            
-            fileData.push({
-                fileName,
-                fileInfo,
-                text: currentText,
-                index
-            });
+    }
+
+    renderTwoFileDiff(fileName1, fileName2, container) {
+        
+        // Store diff results
+        diffResults.forEach(result => {
+            this.debugInfo.diff_parts[result.fileName] = result.diff;
         });
-        
-        // Step 2: Calculate line-level diffs between primary and each secondary (more efficient)
-        const diffResults = [];
-        for (let i = 1; i < fileData.length; i++) {
-            const secondary = fileData[i];
-            console.log(`Calculating diff: ${primaryFileName} vs ${secondary.fileName}`);
-            
-            const preprocessed = this.preprocessForDiff(primaryText, secondary.text);
-            const processedPrimaryText = preprocessed.a;
-            const processedSecondaryText = preprocessed.b;
-            
-            // Store preprocessed text
-            this.debugInfo.preprocessed_text[secondary.fileName] = processedSecondaryText;
-            if (i === 1) {
-                this.debugInfo.preprocessed_text[primaryFileName] = processedPrimaryText;
-            }
-            
-            // Use line-level diff instead of character-level for performance
-            const diff = Diff.diffLines(processedPrimaryText, processedSecondaryText);
-            diffResults.push({
-                fileIndex: i,
-                fileName: secondary.fileName,
-                diff: diff
-            });
-            
-            this.debugInfo.diff_parts[secondary.fileName] = diff;
-        }
-        
-        // Step 3: Create simplified primary content (line-based instead of character-based)
-        const primaryContent = this.createSimplifiedMultiFileContent(primaryText, diffResults);
-        
-        // Step 4: Create panels
-        fileData.forEach((file, index) => {
-            let panel;
-            if (index === 0) {
-                // Primary panel with multi-file annotations
-                panel = this.createMultiFilePrimaryPanel(file, primaryContent);
-            } else {
-                // Secondary panel with simple diff highlighting
-                const diffResult = diffResults.find(d => d.fileIndex === index);
-                panel = this.createMultiFileSecondaryPanel(file, diffResult, index, primaryText);
-            }
-            
-            container.appendChild(panel);
-        });
-        
-        // Step 5: Setup hover interactions
-        this.setupMultiFileHoverInteractions(container);
-        
-        console.log(`Multi-file comparison completed with ${fileNames.length} panels`);
     }
 
     renderTwoFileDiff(fileName1, fileName2, container) {
@@ -943,8 +889,8 @@ class JSONBrowser {
     // Convert to formatted strings with consistent spacing
     let text1, text2;
     try {
-        text1 = JSON.stringify(data1, null, 2);
-        text2 = JSON.stringify(data2, null, 2);
+        text1 = this.formatJsonForComparison(data1);
+        text2 = this.formatJsonForComparison(data2);
         console.log('JSON stringification completed. Text lengths:', text1.length, text2.length);
     } catch (error) {
         console.error('Error during JSON stringification:', error);
@@ -1179,8 +1125,8 @@ class JSONBrowser {
 
     sortJsonArrays(obj) {
         if (Array.isArray(obj)) {
-            // Sort array elements by headline if they have one, otherwise by JSON string
-            return obj.map(item => this.sortJsonArrays(item)).sort((a, b) => {
+            // First pass: sort and process items
+            const processedItems = obj.map(item => this.sortJsonArrays(item)).sort((a, b) => {
                 // If both items have headlines, sort by headline text
                 if (a && typeof a === 'object' && a.headline && 
                     b && typeof b === 'object' && b.headline) {
@@ -1191,6 +1137,13 @@ class JSONBrowser {
                 const bStr = JSON.stringify(b);
                 return aStr.localeCompare(bStr);
             });
+
+            // Second pass: normalize object structures for alignment
+            if (processedItems.length > 0 && this.areAllObjects(processedItems)) {
+                return this.normalizeObjectArray(processedItems);
+            }
+            
+            return processedItems;
         } else if (obj && typeof obj === 'object') {
             // Sort object keys and recursively sort nested objects/arrays
             const sorted = {};
@@ -1201,6 +1154,174 @@ class JSONBrowser {
             return sorted;
         }
         return obj;
+    }
+
+    // Helper function to check if all items in array are objects
+    areAllObjects(items) {
+        return items.every(item => item && typeof item === 'object' && !Array.isArray(item));
+    }
+
+    // Normalize array of objects for better alignment
+    normalizeObjectArray(objects) {
+        if (objects.length === 0) return objects;
+
+        // Collect all unique property keys across all objects
+        const allKeys = new Set();
+        objects.forEach(obj => {
+            Object.keys(obj).forEach(key => allKeys.add(key));
+        });
+
+        // Sort keys with special ordering: headline first, content second, then alphabetical
+        const sortedKeys = Array.from(allKeys).sort((a, b) => {
+            const priority = { 'headline': 0, 'content': 1 };
+            const aPriority = priority[a] !== undefined ? priority[a] : 999;
+            const bPriority = priority[b] !== undefined ? priority[b] : 999;
+            
+            if (aPriority !== bPriority) {
+                return aPriority - bPriority;
+            }
+            return a.localeCompare(b);
+        });
+
+        // Normalize each object to have all keys in the same order
+        return objects.map(obj => {
+            const normalized = {};
+            sortedKeys.forEach(key => {
+                if (obj.hasOwnProperty(key)) {
+                    normalized[key] = obj[key];
+                } else {
+                    // Add placeholder for missing properties to maintain alignment
+                    normalized[key] = null;
+                }
+            });
+            return normalized;
+        });
+    }
+
+    // Custom JSON formatter that handles alignment placeholders
+    formatJsonForComparison(obj) {
+        return JSON.stringify(obj, (key, value) => {
+            // Replace null placeholders with empty strings or minimal indicators
+            if (value === null && key !== '' && typeof key === 'string') {
+                // Check if this is a placeholder we added (not original null)
+                // For now, keep as null but format nicely
+                return null;
+            }
+            return value;
+        }, 2).replace(/: null/g, ': null  '); // Add extra spaces for better alignment
+    }
+
+    // Align data across multiple files for better comparison
+    alignMultiFileData(selectedFiles) {
+        console.log('Aligning data across', selectedFiles.length, 'files');
+
+        // First, sort arrays in each file if enabled
+        const sortedFiles = selectedFiles.map(file => ({
+            ...file,
+            data: this.sortArrays ? this.sortJsonArrays(file.data) : file.data
+        }));
+
+        // If the root level is an array of objects, align those objects
+        if (Array.isArray(sortedFiles[0].data) && sortedFiles[0].data.length > 0 && 
+            typeof sortedFiles[0].data[0] === 'object') {
+            return this.alignArrayObjects(sortedFiles);
+        }
+
+        return sortedFiles;
+    }
+
+    // Align array objects across multiple files
+    alignArrayObjects(files) {
+        console.log('Aligning array objects across files');
+
+        // Collect all unique headlines across all files
+        const allHeadlines = new Set();
+        files.forEach(file => {
+            if (Array.isArray(file.data)) {
+                file.data.forEach(item => {
+                    if (item && typeof item === 'object' && item.headline) {
+                        allHeadlines.add(item.headline);
+                    }
+                });
+            }
+        });
+
+        const sortedHeadlines = Array.from(allHeadlines).sort((a, b) => 
+            a.localeCompare(b, 'ar', { numeric: true })
+        );
+
+        console.log('Found', sortedHeadlines.length, 'unique headlines');
+
+        // Create aligned versions of each file
+        const alignedFiles = files.map(file => {
+            const alignedData = [];
+            
+            // Create a map of headlines to objects for this file
+            const headlineMap = new Map();
+            if (Array.isArray(file.data)) {
+                file.data.forEach(item => {
+                    if (item && typeof item === 'object' && item.headline) {
+                        headlineMap.set(item.headline, item);
+                    }
+                });
+            }
+
+            // For each sorted headline, add the object or a placeholder
+            sortedHeadlines.forEach(headline => {
+                if (headlineMap.has(headline)) {
+                    alignedData.push(headlineMap.get(headline));
+                } else {
+                    // Add placeholder object with null values
+                    const placeholder = this.createPlaceholderObject(headline, files);
+                    alignedData.push(placeholder);
+                }
+            });
+
+            return {
+                ...file,
+                data: alignedData
+            };
+        });
+
+        console.log('Alignment completed');
+        return alignedFiles;
+    }
+
+    // Create a placeholder object with the same structure as other objects
+    createPlaceholderObject(headline, files) {
+        // Collect all possible keys from all objects in all files
+        const allKeys = new Set(['headline']); // Always include headline
+        
+        files.forEach(file => {
+            if (Array.isArray(file.data)) {
+                file.data.forEach(item => {
+                    if (item && typeof item === 'object') {
+                        Object.keys(item).forEach(key => allKeys.add(key));
+                    }
+                });
+            }
+        });
+
+        // Create placeholder with null values for all keys except headline
+        const placeholder = {};
+        Array.from(allKeys).sort((a, b) => {
+            const priority = { 'headline': 0, 'content': 1 };
+            const aPriority = priority[a] !== undefined ? priority[a] : 999;
+            const bPriority = priority[b] !== undefined ? priority[b] : 999;
+            
+            if (aPriority !== bPriority) {
+                return aPriority - bPriority;
+            }
+            return a.localeCompare(b);
+        }).forEach(key => {
+            if (key === 'headline') {
+                placeholder[key] = `[Missing: ${headline}]`;
+            } else {
+                placeholder[key] = null;
+            }
+        });
+
+        return placeholder;
     }
 
     createDiffPanel(fileName, fileInfo, diff, side) {
